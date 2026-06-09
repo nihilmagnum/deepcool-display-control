@@ -1,0 +1,2 @@
+# DeepCool MYSTIQUE 240/360 — доступ к LCD без root
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3633", ATTRS{idProduct}=="0009", MODE="0660", TAG+="uaccess"

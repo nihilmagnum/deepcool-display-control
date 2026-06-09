@@ -1,0 +1,17 @@
+[package]
+name = "deepcool-display-control"
+version = "0.1.0"
+edition = "2021"
+description = "Show CPU temperature and system metrics on the DeepCool MYSTIQUE 240/360 LCD"
+license = "MIT"
+
+[[bin]]
+name = "deepcool-display"
+path = "src/main.rs"
+
+[dependencies]
+rusb = "0.9"
+
+[profile.release]
+lto = true
+strip = true

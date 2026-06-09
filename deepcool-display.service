@@ -1,0 +1,13 @@
+[Unit]
+Description=DeepCool MYSTIQUE LCD — CPU temperature display
+After=multi-user.target
+
+[Service]
+# При необходимости добавьте опции, например поворот экрана:
+#   ExecStart=/usr/local/bin/deepcool-display --rotation 90
+ExecStart=/usr/local/bin/deepcool-display
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
