@@ -120,8 +120,9 @@ impl Mystique {
         self.send_init(0x0A, &[0xEA, 0x07, 0x02, 0x02, 0x02, 0x27, 0x21, 0x00])?;
         sleep(Duration::from_millis(100));
 
-        // Status: response byte 5 is 0xFF in Machine Info mode
-        let resp = self.send_init(0x10, &[])?;
+        // Status: response byte 5 is 0xFF in Machine Info mode.
+        // The device answers 0x10 only on the data endpoint, not the init one.
+        let resp = self.transfer(EP_DATA_OUT, EP_DATA_IN, &build_packet(0x10, &[]))?;
         Ok(resp[5] == 0xFF)
     }
 
