@@ -1,7 +1,8 @@
 //! USB protocol for the DeepCool MYSTIQUE 240/360 LCD.
 //!
-//! Protocol reverse-engineered from the Windows DeepCreative software,
-//! reference: https://github.com/mymymy1303/qt-deepcool (PROTOCOL.md).
+//! Based on qt-deepcool (https://github.com/mymymy1303/qt-deepcool),
+//! MIT License, see THIRD_PARTY_LICENSES. Protocol reverse-engineered
+//! there from the Windows DeepCreative software.
 //!
 //! Every packet is 48 bytes:
 //!   [0xAA 0x2E] [cmd] [39-byte payload] ["HIDC"] [u16 LE checksum of bytes 0..46]
