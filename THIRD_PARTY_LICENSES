@@ -1,4 +1,4 @@
-src/device.rs is based on qt-deepcool:
+src/infrastructure/mystique.rs and src/infrastructure/mystique_packet.rs are based on qt-deepcool:
 https://github.com/mymymy1303/qt-deepcool
 
 --------------------------------------------------------------------------------

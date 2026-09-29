@@ -6,7 +6,7 @@
 Программа общается с помпой напрямую по USB (`3633:0009`) по протоколу,
 реверс-инженеренному из Windows-софта DeepCreative.
 
-Работа с устройством (`src/device.rs`) основана на
+Работа с устройством (`src/infrastructure/mystique*.rs`) основана на
 [qt-deepcool](https://github.com/mymymy1303/qt-deepcool) (MIT License,
 текст лицензии в [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)).
 

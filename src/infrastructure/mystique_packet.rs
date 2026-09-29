@@ -1,0 +1,102 @@
+//! Основано на qt-deepcool (https://github.com/mymymy1303/qt-deepcool), MIT License,
+//! текст лицензии в THIRD_PARTY_LICENSES.
+
+use crate::domain::metrics::{Frequency, SystemMetrics, Temperature};
+
+/// Пакет протокола экрана DeepCool MYSTIQUE.
+pub struct Packet([u8; Packet::SIZE]);
+
+impl Packet {
+    const SIZE: usize = 48;
+    const HEADER: [u8; 2] = [0xAA, 0x2E];
+    const PAYLOAD_START: usize = 3;
+    const MAX_PAYLOAD: usize = 39;
+    const SIGNATURE: &'static [u8; 4] = b"HIDC";
+    const SIGNATURE_START: usize = 42;
+    const CHECKSUM_START: usize = 46;
+    const METRICS: u8 = 0x01;
+    /// Выше этой температуры экран не показывает.
+    const MAX_TEMPERATURE: i32 = 127;
+    /// Частота, которая выводится, если настоящую прочитать не удалось.
+    const FALLBACK_MEGAHERTZ: u32 = 3500;
+
+    pub fn command(command: u8, payload: &[u8]) -> Self {
+        assert!(payload.len() <= Self::MAX_PAYLOAD, "payload of command {command:#04x} is too long");
+        let mut bytes = Self::blank(command);
+        bytes[Self::PAYLOAD_START..Self::PAYLOAD_START + payload.len()].copy_from_slice(payload);
+        Self::sealed(bytes)
+    }
+
+    pub fn metrics(metrics: &SystemMetrics) -> Self {
+        let gpu_temperature = Self::temperature(metrics.gpu_temperature);
+        let megahertz = metrics.cpu_frequency.map_or(Self::FALLBACK_MEGAHERTZ, Frequency::megahertz);
+        let mut bytes = Self::blank(Self::METRICS);
+        bytes[3] = Self::temperature(metrics.cpu_temperature);
+        bytes[6] = metrics.cpu_load.value();
+        bytes[9] = metrics.memory_usage.value();
+        bytes[11] = match gpu_temperature {
+            0..=34 => 0x05,
+            35..=37 => 0x06,
+            _ => 0x09,
+        };
+        bytes[12] = 0x03;
+        bytes[14] = gpu_temperature;
+        bytes[15] = 0x05;
+        bytes[17] = 0x06;
+        bytes[18] = 0x0C;
+        bytes[20] = 0x07;
+
+        // Частота выводится как X.YY GHz.
+        let hundredths = ((megahertz % 1000) / 10) as u8;
+        let decimal = (u16::from(hundredths) * 100).to_le_bytes();
+        bytes[21] = (megahertz / 1000) as u8;
+        bytes[23] = if hundredths < 10 { 0x0A } else { hundredths };
+        bytes[24..26].copy_from_slice(&decimal);
+        bytes[27..29].copy_from_slice(&decimal);
+        Self::sealed(bytes)
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// Неизвестная температура выводится нулём.
+    fn temperature(temperature: Option<Temperature>) -> u8 {
+        temperature.map_or(0, |temperature| temperature.celsius().clamp(0, Self::MAX_TEMPERATURE) as u8)
+    }
+
+    fn blank(command: u8) -> [u8; Self::SIZE] {
+        let mut bytes = [0; Self::SIZE];
+        bytes[..Self::HEADER.len()].copy_from_slice(&Self::HEADER);
+        bytes[Self::HEADER.len()] = command;
+        bytes
+    }
+
+    /// Дописывает подпись и контрольную сумму: сумму всех байтов перед ней в little-endian.
+    fn sealed(mut bytes: [u8; Self::SIZE]) -> Self {
+        bytes[Self::SIGNATURE_START..Self::CHECKSUM_START].copy_from_slice(Self::SIGNATURE);
+        let checksum: u16 = bytes[..Self::CHECKSUM_START].iter().map(|&byte| u16::from(byte)).sum();
+        bytes[Self::CHECKSUM_START..].copy_from_slice(&checksum.to_le_bytes());
+        Self(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seals_command_with_signature_and_checksum() {
+        let bytes = Packet::command(0x10, &[]).as_bytes().to_vec();
+        assert_eq!(bytes[..3], [0xAA, 0x2E, 0x10]);
+        assert_eq!(bytes[42..], [0x48, 0x49, 0x44, 0x43, 0x00, 0x02]);
+    }
+
+    #[test]
+    fn encodes_frequency_as_gigahertz_with_hundredths() {
+        let metrics = SystemMetrics { cpu_frequency: Some(Frequency::from_megahertz(4250)), ..SystemMetrics::default() };
+        let bytes = Packet::metrics(&metrics).as_bytes().to_vec();
+        assert_eq!([bytes[21], bytes[23]], [4, 25]);
+        assert_eq!(bytes[24..26], 2500u16.to_le_bytes());
+    }
+}
