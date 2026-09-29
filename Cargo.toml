@@ -18,3 +18,21 @@ thiserror = "2.0.21"
 [profile.release]
 lto = true
 strip = true
+
+[package.metadata.deb]
+maintainer = "nihilmagnum <megasanial@gmail.com>"
+section = "utils"
+extended-description = """\
+Shows CPU temperature, CPU and RAM load, CPU frequency and GPU temperature \
+on the LCD of the DeepCool MYSTIQUE 240/360 liquid cooler."""
+assets = [
+    ["target/release/deepcool-display", "usr/bin/", "755"],
+    ["data/99-deepcool-mystique.rules", "usr/lib/udev/rules.d/", "644"],
+    ["README.md", "usr/share/doc/deepcool-display-control/", "644"],
+    ["THIRD_PARTY_LICENSES", "usr/share/doc/deepcool-display-control/", "644"],
+]
+# Без maintainer-scripts cargo-deb не создаёт скрипты, которые включают и запускают сервис; юнит берётся из того же каталога.
+maintainer-scripts = "data"
+
+[package.metadata.deb.systemd-units]
+unit-name = "deepcool-display"

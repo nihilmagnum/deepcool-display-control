@@ -18,7 +18,29 @@
 - **Частота CPU** — максимум `scaling_cur_freq` по ядрам
 - **Температура GPU** — hwmon `amdgpu`/`nouveau`/`radeon`, иначе `nvidia-smi` (если есть)
 
-## Установка одной командой
+## Установка из пакета
+
+Нужна Ubuntu 26.04 или новее. Скачай `deepcool-display-control_*.deb` со
+[страницы релизов](https://github.com/nihilmagnum/deepcool-display-control/releases) и установи:
+
+```sh
+sudo apt install ./deepcool-display-control_*.deb
+```
+
+Пакет ставит бинарник в `/usr/bin`, udev-правило и systemd-сервис, сразу запускает сервис
+и включает автозапуск при загрузке. Опции (поворот, интервал) задаются через
+`sudo systemctl edit deepcool-display`:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/bin/deepcool-display --rotation 90
+```
+
+Пакет `.deb` собирается командой `cargo deb` (нужен `cargo install cargo-deb`), готовый файл
+появляется в `target/debian/`. При теге `v*` пакет собирает GitHub Actions и прикладывает его к релизу.
+
+## Установка из исходников одной командой
 
 Нужны `cargo` и заголовки libusb (`libusb-1.0-0-dev` в Debian/Ubuntu, `libusb` в Arch):
 
@@ -60,7 +82,7 @@ sudo ./target/release/deepcool-display          # разово, от root
 ## Доступ без root (udev)
 
 ```sh
-sudo cp 99-deepcool-mystique.rules /etc/udev/rules.d/
+sudo cp data/99-deepcool-mystique.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
@@ -71,7 +93,7 @@ sudo udevadm control --reload && sudo udevadm trigger
 ```sh
 cargo build --release
 sudo cp target/release/deepcool-display /usr/local/bin/
-sudo cp deepcool-display.service /etc/systemd/system/
+sed 's|/usr/bin/|/usr/local/bin/|' data/deepcool-display.service | sudo tee /etc/systemd/system/deepcool-display.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable --now deepcool-display
 ```

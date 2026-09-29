@@ -34,8 +34,9 @@ else
 fi
 
 install -Dm755 target/release/deepcool-display /usr/local/bin/deepcool-display
-install -Dm644 99-deepcool-mystique.rules /etc/udev/rules.d/99-deepcool-mystique.rules
-install -Dm644 deepcool-display.service /etc/systemd/system/deepcool-display.service
+install -Dm644 data/99-deepcool-mystique.rules /etc/udev/rules.d/99-deepcool-mystique.rules
+sed "s|/usr/bin/deepcool-display|/usr/local/bin/deepcool-display|" data/deepcool-display.service \
+    > /etc/systemd/system/deepcool-display.service
 
 # Переданные опции (например --rotation 90) прописываются в сервис
 if [[ $# -gt 0 ]]; then
