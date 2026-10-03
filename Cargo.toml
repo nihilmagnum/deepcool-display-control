@@ -27,7 +27,7 @@ Shows CPU temperature, CPU and RAM load, CPU frequency and GPU temperature \
 on the LCD of the DeepCool MYSTIQUE 240/360 liquid cooler."""
 assets = [
     ["target/release/deepcool-display", "usr/bin/", "755"],
-    ["data/99-deepcool-mystique.rules", "usr/lib/udev/rules.d/", "644"],
+    ["data/70-deepcool-mystique.rules", "usr/lib/udev/rules.d/", "644"],
     ["README.md", "usr/share/doc/deepcool-display-control/", "644"],
     ["THIRD_PARTY_LICENSES", "usr/share/doc/deepcool-display-control/", "644"],
 ]

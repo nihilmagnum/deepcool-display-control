@@ -18,7 +18,7 @@ if [[ "${1:-}" == "uninstall" ]]; then
     systemctl disable --now deepcool-display.service 2>/dev/null || true
     rm -f /etc/systemd/system/deepcool-display.service
     rm -rf /etc/systemd/system/deepcool-display.service.d
-    rm -f /etc/udev/rules.d/99-deepcool-mystique.rules
+    rm -f /etc/udev/rules.d/70-deepcool-mystique.rules /etc/udev/rules.d/99-deepcool-mystique.rules
     rm -f /usr/local/bin/deepcool-display
     systemctl daemon-reload
     udevadm control --reload
@@ -34,7 +34,8 @@ else
 fi
 
 install -Dm755 target/release/deepcool-display /usr/local/bin/deepcool-display
-install -Dm644 data/99-deepcool-mystique.rules /etc/udev/rules.d/99-deepcool-mystique.rules
+rm -f /etc/udev/rules.d/99-deepcool-mystique.rules
+install -Dm644 data/70-deepcool-mystique.rules /etc/udev/rules.d/70-deepcool-mystique.rules
 sed "s|/usr/bin/deepcool-display|/usr/local/bin/deepcool-display|" data/deepcool-display.service \
     > /etc/systemd/system/deepcool-display.service
 

@@ -82,7 +82,7 @@ sudo ./target/release/deepcool-display          # разово, от root
 ## Доступ без root (udev)
 
 ```sh
-sudo cp data/99-deepcool-mystique.rules /etc/udev/rules.d/
+sudo cp data/70-deepcool-mystique.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
