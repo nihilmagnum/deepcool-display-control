@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# Уже подключённый экран получает права из нового udev-правила только после повторной обработки устройства.
+if [ "$1" = configure ] && [ -d /run/udev ]; then
+    udevadm control --reload-rules || true
+    udevadm trigger --subsystem-match=usb --attr-match=idVendor=3633 || true
+fi
+#DEBHELPER#

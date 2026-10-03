@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use rusb::{DeviceHandle, GlobalContext};
 
-use crate::application::monitoring::{Screen, ScreenConnector};
+use crate::application::monitoring::{Connection, Screen, ScreenConnector};
 use crate::domain::metrics::SystemMetrics;
 use crate::domain::rotation::Rotation;
 use crate::infrastructure::mystique_packet::Packet;
@@ -16,14 +16,10 @@ use crate::infrastructure::mystique_packet::Packet;
 pub struct MystiqueUsb;
 
 impl ScreenConnector for MystiqueUsb {
-    fn connect(&self, rotation: Rotation) -> Result<Box<dyn Screen>> {
+    fn connect(&self, rotation: Rotation) -> Result<Connection> {
         let screen = Mystique::open()?;
-        if screen.start(rotation).context("cannot initialize the screen")? {
-            println!("Screen connected");
-        } else {
-            eprintln!("Screen did not confirm Machine Info mode, continuing");
-        }
-        Ok(Box::new(screen))
+        let confirmed = screen.start(rotation).context("cannot initialize the screen")?;
+        Ok(Connection { screen: Box::new(screen), confirmed })
     }
 }
 
@@ -70,9 +66,10 @@ impl Mystique {
             error => anyhow!(error).context("cannot open the screen"),
         })?;
         handle.set_auto_detach_kernel_driver(true).ok();
-        handle
-            .claim_interface(Self::INTERFACE)
-            .with_context(|| format!("cannot claim USB interface {}", Self::INTERFACE))?;
+        handle.claim_interface(Self::INTERFACE).map_err(|error| match error {
+            rusb::Error::Busy => anyhow!("the screen is used by another program, e.g. the deepcool-display service"),
+            error => anyhow!(error).context(format!("cannot claim USB interface {}", Self::INTERFACE)),
+        })?;
         Ok(Self { handle })
     }
 

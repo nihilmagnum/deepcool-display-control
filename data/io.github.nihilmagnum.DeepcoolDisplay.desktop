@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DeepCool Display
+Comment=Показания системы на экране СЖО DeepCool MYSTIQUE
+Exec=deepcool-display
+Icon=io.github.nihilmagnum.DeepcoolDisplay
+Terminal=false
+StartupNotify=false
+Categories=System;Monitor;
+Keywords=deepcool;mystique;lcd;cooler;temperature;температура;

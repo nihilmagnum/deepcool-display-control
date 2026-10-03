@@ -3,6 +3,10 @@
 Вывод температуры процессора (а также загрузки CPU/RAM, частоты CPU и температуры GPU)
 на LCD-экран СЖО **DeepCool MYSTIQUE 240/360** под Linux.
 
+Работает как приложение со значком в панели: окно показывает связь с экраном, текущие показания
+и настройки (поворот экрана, интервал обновления). Для работы без графики и до входа в систему
+есть режим `--headless`, в котором программа запускается systemd-сервисом.
+
 Программа общается с помпой напрямую по USB (`3633:0009`) по протоколу,
 реверс-инженеренному из Windows-софта DeepCreative.
 
@@ -27,14 +31,23 @@
 sudo apt install ./deepcool-display-control_*.deb
 ```
 
-Пакет ставит бинарник в `/usr/bin`, udev-правило и systemd-сервис, сразу запускает сервис
-и включает автозапуск при загрузке. Опции (поворот, интервал) задаются через
-`sudo systemctl edit deepcool-display`:
+DeepCool Display появится в списке приложений. Пункт «Запускать при входе» в меню значка
+включает автозапуск.
+
+Вместо приложения можно включить сервис без графики: он ведёт экран с момента загрузки.
+Экран может вести только одна программа, поэтому приложение при работающем сервисе
+сообщит, что экран занят.
+
+```sh
+sudo systemctl enable --now deepcool-display
+```
+
+Опции сервиса (поворот, интервал) задаются через `sudo systemctl edit deepcool-display`:
 
 ```ini
 [Service]
 ExecStart=
-ExecStart=/usr/bin/deepcool-display --rotation 90
+ExecStart=/usr/bin/deepcool-display --headless --rotation 90
 ```
 
 Пакет `.deb` собирается командой `cargo deb` (нужен `cargo install cargo-deb`), готовый файл
@@ -42,17 +55,20 @@ ExecStart=/usr/bin/deepcool-display --rotation 90
 
 ## Установка из исходников одной командой
 
-Нужны `cargo` и заголовки libusb (`libusb-1.0-0-dev` в Debian/Ubuntu, `libusb` в Arch):
+Нужны `cargo`, заголовки libusb и GTK 4 (`libusb-1.0-0-dev libgtk-4-dev` в Debian/Ubuntu,
+`libusb gtk4` в Arch):
 
 ```sh
-sudo ./install.sh                  # или с опциями: sudo ./install.sh --rotation 90
+sudo ./install.sh                             # приложение
+sudo ./install.sh --headless --rotation 90    # сервис без графики с опциями
 ```
 
-Скрипт собирает бинарник, ставит его в `/usr/local/bin`, добавляет udev-правило
-и systemd-сервис, сразу запускает его и включает автозапуск при загрузке.
-Переданные опции (поворот, интервал) прописываются в сервис.
+Скрипт собирает бинарник, ставит его в `/usr/local/bin` вместе с udev-правилом, ярлыком,
+иконкой и systemd-сервисом. Без `--headless` сервис выключается, и экран ведёт приложение.
+С `--headless` сервис сразу запускается и стартует при загрузке, а переданные опции
+прописываются в него.
 
-Проверка: `systemctl status deepcool-display`, логи: `journalctl -u deepcool-display -f`.
+Проверка сервиса: `systemctl status deepcool-display`, логи: `journalctl -u deepcool-display -f`.
 
 Удаление: `sudo ./install.sh uninstall`.
 
@@ -67,17 +83,23 @@ cargo build --release
 ## Запуск
 
 ```sh
-sudo ./target/release/deepcool-display          # разово, от root
-./target/release/deepcool-display --help        # справка
+./target/release/deepcool-display                          # приложение
+./target/release/deepcool-display --headless -v            # без графики, с показаниями в терминале
+./target/release/deepcool-display --help                   # справка
 ```
 
 Опции:
 
 | Опция | Описание |
 |---|---|
-| `-i, --interval <сек>` | интервал обновления, по умолчанию 1 с |
-| `-r, --rotation <град>` | поворот экрана: 0, 90, 180, 270 |
-| `-v, --verbose` | печатать метрики в терминал |
+| `--headless` | работать без графического интерфейса |
+| `--background` | не открывать окно при запуске (так запускает автозапуск) |
+| `-i, --interval <сек>` | интервал обновления, по умолчанию 1 с; только с `--headless` |
+| `-r, --rotation <град>` | поворот экрана: 0, 90, 180, 270; только с `--headless` |
+| `-v, --verbose` | печатать метрики в терминал; только с `--headless` |
+
+Приложение хранит настройки в `~/.config/deepcool-display/settings.json`,
+ярлык автозапуска в `~/.config/autostart/io.github.nihilmagnum.DeepcoolDisplay.desktop`.
 
 ## Доступ без root (udev)
 
@@ -86,7 +108,8 @@ sudo cp data/70-deepcool-mystique.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-После переподключения устройства (или перезагрузки) программа работает без `sudo`.
+Правило даёт доступ к экрану пользователю, который сидит за компьютером. Пакет и `install.sh`
+ставят его сами.
 
 ## Автозапуск (systemd)
 

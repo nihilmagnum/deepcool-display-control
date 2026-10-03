@@ -11,9 +11,18 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.104"
+async-channel = "2.5.0"
 clap = { version = "4.6.7", features = ["derive"] }
+directories = "6.0.0"
+gtk = { version = "0.11.5", package = "gtk4" }
+ksni = { version = "0.3.6", default-features = false, features = ["async-io"] }
 rusb = "0.9"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
 thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [profile.release]
 lto = true
@@ -24,15 +33,21 @@ maintainer = "nihilmagnum <megasanial@gmail.com>"
 section = "utils"
 extended-description = """\
 Shows CPU temperature, CPU and RAM load, CPU frequency and GPU temperature \
-on the LCD of the DeepCool MYSTIQUE 240/360 liquid cooler."""
+on the LCD of the DeepCool MYSTIQUE 240/360 liquid cooler. Runs as a desktop \
+application with a tray icon, or headless as a systemd service."""
 assets = [
     ["target/release/deepcool-display", "usr/bin/", "755"],
     ["data/70-deepcool-mystique.rules", "usr/lib/udev/rules.d/", "644"],
+    ["data/io.github.nihilmagnum.DeepcoolDisplay.desktop", "usr/share/applications/", "644"],
+    ["data/io.github.nihilmagnum.DeepcoolDisplay.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["README.md", "usr/share/doc/deepcool-display-control/", "644"],
     ["THIRD_PARTY_LICENSES", "usr/share/doc/deepcool-display-control/", "644"],
 ]
-# Без maintainer-scripts cargo-deb не создаёт скрипты, которые включают и запускают сервис; юнит берётся из того же каталога.
+# Без maintainer-scripts cargo-deb не добавляет в пакет скрипты для systemd-юнита; юнит лежит в том же каталоге.
 maintainer-scripts = "data"
 
+# Экраном по умолчанию управляет приложение в сессии пользователя, а сервис включают для работы без графики.
 [package.metadata.deb.systemd-units]
 unit-name = "deepcool-display"
+enable = false
+start = false

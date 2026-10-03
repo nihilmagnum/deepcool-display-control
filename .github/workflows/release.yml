@@ -17,7 +17,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libusb-1.0-0-dev
+            ca-certificates curl git build-essential pkg-config libusb-1.0-0-dev libgtk-4-dev
 
       - uses: actions/checkout@v4
 
