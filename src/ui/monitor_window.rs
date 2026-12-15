@@ -1,5 +1,4 @@
 use std::rc::Rc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gtk::glib;
@@ -81,9 +80,7 @@ pub struct MonitorWindow {
 
 impl MonitorWindow {
     const ROTATIONS: [&'static str; 4] = ["0°", "90°", "180°", "270°"];
-    const MAX_INTERVAL_SECONDS: f64 = 10.0;
 
-    /// `on_change` получает новые настройки, когда их меняют в окне.
     pub fn new(
         app: &gtk::Application,
         settings: ScreenSettings,
@@ -94,10 +91,14 @@ impl MonitorWindow {
         let rotation = gtk::DropDown::from_strings(&Self::ROTATIONS);
         rotation.set_selected(u32::from(settings.rotation.quarter_turns()));
         let minimum = RefreshInterval::MIN.as_secs_f64();
-        let interval = gtk::SpinButton::with_range(minimum, Self::MAX_INTERVAL_SECONDS, 0.1);
+        let seconds = settings.interval.duration().as_secs_f64();
+        let interval = gtk::SpinButton::with_range(minimum, RefreshInterval::MAX_SECONDS, 0.1);
+        interval.set_width_chars(5);
         interval.set_digits(1);
-        interval.set_value(settings.interval.duration().as_secs_f64());
+        interval.set_value(seconds);
         let settings_error = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["error"]).build();
+        let retry = gtk::Button::with_label("Повторить сохранение");
+        retry.set_visible(false);
 
         let body = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
@@ -114,6 +115,7 @@ impl MonitorWindow {
         body.append(&Self::row("Поворот экрана", &rotation));
         body.append(&Self::row("Интервал обновления, с", &interval));
         body.append(&settings_error);
+        body.append(&retry);
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title("DeepCool Display")
@@ -123,7 +125,6 @@ impl MonitorWindow {
             .child(&body)
             .build();
 
-        let on_change = Rc::new(on_change);
         let changed = glib::clone!(
             #[weak]
             rotation,
@@ -131,10 +132,21 @@ impl MonitorWindow {
             interval,
             #[weak]
             settings_error,
+            #[weak]
+            retry,
             move || {
-                let saved = Self::settings(&rotation, &interval).and_then(|settings| on_change(settings));
-                let message = saved.err().map(|error| format!("Не удалось применить настройки: {error:#}"));
-                settings_error.set_label(message.as_deref().unwrap_or_default());
+                match Self::settings(&rotation, &interval) {
+                    Ok(settings) => {
+                        let error = on_change(settings).err();
+                        retry.set_visible(error.is_some());
+                        let message = error.map(|error| format!("Не удалось сохранить настройки: {error:#}"));
+                        settings_error.set_label(message.as_deref().unwrap_or_default());
+                    }
+                    Err(error) => {
+                        retry.set_visible(false);
+                        settings_error.set_label(&format!("Не удалось применить настройки: {error:#}"));
+                    }
+                }
             }
         );
         let changed = Rc::new(changed);
@@ -143,7 +155,12 @@ impl MonitorWindow {
             changed,
             move |_| changed()
         ));
-        interval.connect_value_changed(move |_| changed());
+        interval.connect_value_changed(glib::clone!(
+            #[strong]
+            changed,
+            move |_| changed()
+        ));
+        retry.connect_clicked(move |_| changed());
 
         let monitor_window = Self { window, link, readings };
         monitor_window.show_state(&ScreenState::default());
@@ -171,8 +188,10 @@ impl MonitorWindow {
     fn settings(rotation: &gtk::DropDown, interval: &gtk::SpinButton) -> Result<ScreenSettings> {
         let degrees = u16::try_from(rotation.selected()).ok().and_then(|turns| turns.checked_mul(90));
         let degrees = degrees.context("no rotation is selected")?;
-        let interval = Duration::try_from_secs_f64(interval.value())?;
-        Ok(ScreenSettings { rotation: Rotation::from_degrees(degrees)?, interval: RefreshInterval::new(interval)? })
+        Ok(ScreenSettings {
+            rotation: Rotation::from_degrees(degrees)?,
+            interval: RefreshInterval::from_seconds(interval.value())?,
+        })
     }
 
     fn row(title: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {

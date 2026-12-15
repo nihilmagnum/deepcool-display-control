@@ -1,7 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -44,8 +43,7 @@ impl ScreenSettingsRepository for SettingsFile {
             settings.rotation = Rotation::from_degrees(degrees).with_context(invalid)?;
         }
         if let Some(seconds) = stored.interval_seconds {
-            let interval = Duration::try_from_secs_f64(seconds).with_context(invalid)?;
-            settings.interval = RefreshInterval::new(interval).with_context(invalid)?;
+            settings.interval = RefreshInterval::from_seconds(seconds).with_context(invalid)?;
         }
         Ok(settings)
     }
@@ -73,7 +71,7 @@ mod tests {
         let settings_file = SettingsFile::new(directory.path().join("settings.json"));
         let settings = ScreenSettings {
             rotation: Rotation::from_degrees(270).unwrap(),
-            interval: RefreshInterval::new(Duration::from_millis(1500)).unwrap(),
+            interval: RefreshInterval::from_seconds(30.0).unwrap(),
         };
 
         settings_file.save(&settings).unwrap();

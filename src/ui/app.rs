@@ -90,11 +90,10 @@ impl App {
 
     /// Новые настройки применяются, даже если сохранить их не удалось.
     fn change_settings(&self, settings: ScreenSettings) -> Result<()> {
-        if settings == self.current_settings.replace(settings) {
-            return Ok(());
+        if settings != self.current_settings.replace(settings) {
+            // Поток вывода завершается только вместе с приложением.
+            let _ = self.settings_updates.send(settings);
         }
-        // Поток вывода завершается только вместе с приложением.
-        let _ = self.settings_updates.send(settings);
         self.settings.save(&settings)
     }
 

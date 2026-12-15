@@ -5,7 +5,6 @@ mod ui;
 
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -44,8 +43,7 @@ struct Cli {
 
 impl Cli {
     fn interval(seconds: &str) -> Result<RefreshInterval> {
-        let interval = Duration::try_from_secs_f64(seconds.parse()?)?;
-        Ok(RefreshInterval::new(interval)?)
+        Ok(RefreshInterval::from_seconds(seconds.parse()?)?)
     }
 
     fn rotation(degrees: &str) -> Result<Rotation> {

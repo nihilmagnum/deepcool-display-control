@@ -14,8 +14,11 @@ pub struct RefreshInterval(Duration);
 
 impl RefreshInterval {
     pub const MIN: Duration = Duration::from_millis(200);
+    // При преобразовании в f64 верхняя граница Duration округляется вверх до 2^64.
+    pub const MAX_SECONDS: f64 = Duration::MAX.as_secs_f64().next_down();
 
-    pub fn new(interval: Duration) -> Result<Self, IntervalError> {
+    pub fn from_seconds(seconds: f64) -> Result<Self, IntervalError> {
+        let interval = Duration::try_from_secs_f64(seconds).map_err(|_| IntervalError)?;
         if interval < Self::MIN {
             return Err(IntervalError);
         }
