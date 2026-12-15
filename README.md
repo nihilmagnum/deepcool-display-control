@@ -73,6 +73,12 @@ sudo ./install.sh --headless --rotation 90    # сервис без график
 С `--headless` сервис сразу запускается и стартует при загрузке, а переданные опции
 прописываются в него.
 
+Параметры установщика хранятся в `deepcool-display.service.d/50-deepcool-install.conf`.
+При переходе на этот формат с `--headless` скрипт переносит старый трёхстрочный
+`override.conf` в `override.conf.bak.*`. Это касается и ручного файла, который точно
+повторяет шаблон старого установщика. Остальные файлы и символические ссылки остаются
+на месте и могут переопределять параметры скрипта.
+
 Проверка сервиса: `systemctl status deepcool-display`, логи: `journalctl -u deepcool-display -f`.
 
 Удаление: `sudo ./install.sh uninstall`.

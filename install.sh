@@ -15,11 +15,23 @@ cd "$(dirname "$0")"
 app_id=io.github.nihilmagnum.DeepcoolDisplay
 rules=/etc/udev/rules.d/70-deepcool-mystique.rules
 unit=/etc/systemd/system/deepcool-display.service
+options="$unit.d/50-deepcool-install.conf"
+override="$unit.d/override.conf"
+
+is_legacy_override() {
+    [[ -f "$override" && ! -L "$override" && ! -e "$options" ]] || return 1
+    local -a lines
+    mapfile -t lines < "$override"
+    [[ ${#lines[@]} -eq 3 &&
+        ${lines[0]} == '[Service]' &&
+        ${lines[1]} == 'ExecStart=' &&
+        ${lines[2]} =~ ^ExecStart=/usr/local/bin/deepcool-display\ --headless(\ .*)?$ ]]
+}
 
 if [[ "${1:-}" == "uninstall" ]]; then
     systemctl disable --now deepcool-display.service 2>/dev/null || true
     rm -f "$unit"
-    rm -rf "$unit.d"
+    rm -f "$options"
     rm -f "$rules" /etc/udev/rules.d/99-deepcool-mystique.rules
     rm -f "/usr/local/share/applications/$app_id.desktop"
     rm -f "/usr/local/share/icons/hicolor/scalable/apps/$app_id.svg"
@@ -52,7 +64,7 @@ systemctl daemon-reload
 if [[ "${1:-}" != "--headless" ]]; then
     # Экран может вести только одна программа, поэтому сервис уступает его приложению.
     systemctl disable --now deepcool-display.service 2>/dev/null || true
-    rm -rf "$unit.d"
+    rm -f "$options"
     systemctl daemon-reload
     echo
     echo "Готово: запустите DeepCool Display из списка приложений."
@@ -60,7 +72,14 @@ if [[ "${1:-}" != "--headless" ]]; then
 fi
 
 mkdir -p "$unit.d"
-cat > "$unit.d/override.conf" <<CONF
+if is_legacy_override; then
+    backup=$(mktemp "$override.bak.XXXXXX")
+    mv -- "$override" "$backup"
+    echo "Прежние параметры запуска перенесены в $backup." >&2
+elif [[ -f "$override" ]]; then
+    echo "Сохранён $override. Его настройки могут переопределить параметры установки." >&2
+fi
+cat > "$options" <<CONF
 [Service]
 ExecStart=
 ExecStart=/usr/local/bin/deepcool-display $*
