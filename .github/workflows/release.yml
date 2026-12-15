@@ -34,6 +34,14 @@ jobs:
           cargo install cargo-deb --locked
           cargo deb --locked
 
+      - name: Verify packaged licenses
+        run: |
+          dpkg-deb --extract target/debian/*.deb target/check-deb
+          docs=target/check-deb/usr/share/doc/deepcool-display-control
+          sed -n '/^MIT License$/,$p' "$docs/copyright" | cmp LICENSE -
+          cmp THIRD_PARTY_LICENSES "$docs/THIRD_PARTY_LICENSES"
+          cmp target/DEPENDENCY_LICENSES "$docs/DEPENDENCY_LICENSES"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

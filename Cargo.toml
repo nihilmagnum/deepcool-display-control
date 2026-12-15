@@ -9,6 +9,9 @@ license = "MIT"
 name = "deepcool-display"
 path = "src/main.rs"
 
+[features]
+deb = ["dep:serde", "dep:serde_json"]
+
 [dependencies]
 anyhow = "1.0.104"
 async-channel = "2.5.0"
@@ -24,12 +27,19 @@ thiserror = "2.0.21"
 [dev-dependencies]
 tempfile = "3.27.0"
 
+[build-dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+
 [profile.release]
 lto = true
 strip = true
 
 [package.metadata.deb]
 maintainer = "nihilmagnum <megasanial@gmail.com>"
+copyright = "2026 nihilmagnum"
+license-file = "LICENSE"
+features = ["deb"]
 section = "utils"
 extended-description = """\
 Shows CPU temperature, CPU and RAM load, CPU frequency and GPU temperature \
@@ -42,6 +52,7 @@ assets = [
     ["data/io.github.nihilmagnum.DeepcoolDisplay.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["README.md", "usr/share/doc/deepcool-display-control/", "644"],
     ["THIRD_PARTY_LICENSES", "usr/share/doc/deepcool-display-control/", "644"],
+    ["target/DEPENDENCY_LICENSES", "usr/share/doc/deepcool-display-control/", "644"],
 ]
 # Без maintainer-scripts cargo-deb не добавляет в пакет скрипты для systemd-юнита; юнит лежит в том же каталоге.
 maintainer-scripts = "data"
