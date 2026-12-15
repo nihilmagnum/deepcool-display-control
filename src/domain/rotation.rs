@@ -12,7 +12,7 @@ pub struct Rotation {
 
 impl Rotation {
     pub fn from_degrees(degrees: u16) -> Result<Self, RotationError> {
-        if degrees % 90 != 0 || degrees >= 360 {
+        if !degrees.is_multiple_of(90) || degrees >= 360 {
             return Err(RotationError(degrees));
         }
         Ok(Self { quarter_turns: (degrees / 90) as u8 })
