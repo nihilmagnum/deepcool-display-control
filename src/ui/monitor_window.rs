@@ -49,12 +49,13 @@ impl Readings {
     }
 
     fn show(&self, metrics: Option<&SystemMetrics>) {
-        let temperature = |temperature: Option<Temperature>| Self::shown(temperature, |t| format!("{} °C", t.celsius()));
+        let temperature =
+            |temperature: Option<Temperature>| Self::shown(temperature, |t| format!("{} °C", t.celsius()));
         let percentage = |percentage: Percentage| format!("{} %", percentage.value());
         self.cpu_temperature.set_label(&temperature(metrics.and_then(|metrics| metrics.cpu_temperature)));
-        self.cpu_load.set_label(&Self::shown(metrics.map(|metrics| metrics.cpu_load), percentage));
+        self.cpu_load.set_label(&Self::shown(metrics.and_then(|metrics| metrics.cpu_load), percentage));
         self.cpu_frequency.set_label(&Self::shown(metrics.and_then(|metrics| metrics.cpu_frequency), Self::frequency));
-        self.memory_usage.set_label(&Self::shown(metrics.map(|metrics| metrics.memory_usage), percentage));
+        self.memory_usage.set_label(&Self::shown(metrics.and_then(|metrics| metrics.memory_usage), percentage));
         self.gpu_temperature.set_label(&temperature(metrics.and_then(|metrics| metrics.gpu_temperature)));
     }
 

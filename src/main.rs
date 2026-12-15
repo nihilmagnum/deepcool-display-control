@@ -55,23 +55,17 @@ impl Cli {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let sensors = SystemSensors::detect();
     if cli.headless {
+        let sensors = SystemSensors::detect();
         println!("Sensors: {}", sensors.sources());
         let settings = ScreenSettings { rotation: cli.rotation, interval: cli.interval };
         Console::run(Monitoring::new(Box::new(sensors), Box::new(MystiqueUsb), settings), cli.verbose);
         return ExitCode::SUCCESS;
     }
-    match features(sensors) {
-        Ok(features) => App::run(features, cli.background).into(),
-        Err(error) => {
-            eprintln!("deepcool-display: {error:#}");
-            ExitCode::FAILURE
-        }
-    }
+    App::run(cli.background, features).into()
 }
 
-fn features(sensors: SystemSensors) -> Result<Features> {
+fn features() -> Result<Features> {
     let directories = ProjectDirs::from("", "", "deepcool-display").context("home directory is unknown")?;
     let settings = SettingsFile::new(directories.config_dir().join("settings.json"));
     let initial = settings.load().unwrap_or_else(|error| {
@@ -79,7 +73,7 @@ fn features(sensors: SystemSensors) -> Result<Features> {
         ScreenSettings::default()
     });
     Ok(Features {
-        monitoring: Monitoring::new(Box::new(sensors), Box::new(MystiqueUsb), initial),
+        monitoring: Monitoring::new(Box::new(SystemSensors::detect()), Box::new(MystiqueUsb), initial),
         settings: Arc::new(settings),
         autostart: Arc::new(autostart()?),
     })

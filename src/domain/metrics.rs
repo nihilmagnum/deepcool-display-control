@@ -72,8 +72,8 @@ impl fmt::Display for Frequency {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SystemMetrics {
     pub cpu_temperature: Option<Temperature>,
-    pub cpu_load: Percentage,
-    pub memory_usage: Percentage,
+    pub cpu_load: Option<Percentage>,
+    pub memory_usage: Option<Percentage>,
     pub cpu_frequency: Option<Frequency>,
     pub gpu_temperature: Option<Temperature>,
 }
@@ -90,9 +90,9 @@ impl fmt::Display for SystemMetrics {
             formatter,
             "CPU {} {} {} | RAM {} | GPU {}",
             Self::shown(self.cpu_temperature),
-            self.cpu_load,
+            Self::shown(self.cpu_load),
             Self::shown(self.cpu_frequency),
-            self.memory_usage,
+            Self::shown(self.memory_usage),
             Self::shown(self.gpu_temperature),
         )
     }

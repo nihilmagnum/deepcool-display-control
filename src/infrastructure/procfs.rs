@@ -14,13 +14,10 @@ impl CpuLoadMeter {
     }
 
     /// Загрузка с предыдущего замера.
-    pub fn load(&mut self) -> Percentage {
-        let Some(current) = CpuTimes::read() else {
-            return Percentage::default();
-        };
-        let load = self.previous.map_or_else(Percentage::default, |previous| current.load_since(previous));
-        self.previous = Some(current);
-        load
+    pub fn load(&mut self) -> Option<Percentage> {
+        let current = CpuTimes::read()?;
+        let previous = self.previous.replace(current)?;
+        Some(current.load_since(previous))
     }
 }
 
@@ -40,8 +37,9 @@ impl CpuTimes {
 
     /// Первая строка /proc/stat суммирует все ядра; простоем считается и ожидание ввода-вывода.
     fn parse(stat: &str) -> Option<Self> {
+        // Время guest и guest_nice уже учтено в user и nice.
         let counters: Vec<u64> =
-            stat.lines().next()?.split_whitespace().skip(1).filter_map(|counter| counter.parse().ok()).collect();
+            stat.lines().next()?.split_whitespace().skip(1).take(8).map(str::parse).collect::<Result<_, _>>().ok()?;
         if counters.len() < 5 {
             return None;
         }
@@ -62,8 +60,8 @@ impl Meminfo {
     const PATH: &'static str = "/proc/meminfo";
 
     /// Занятой считается память, недоступная приложениям: MemTotal за вычетом MemAvailable.
-    pub fn usage() -> Percentage {
-        fs::read_to_string(Self::PATH).ok().and_then(|meminfo| Self::parse(&meminfo)).unwrap_or_default()
+    pub fn usage() -> Option<Percentage> {
+        Self::parse(&fs::read_to_string(Self::PATH).ok()?)
     }
 
     fn parse(meminfo: &str) -> Option<Percentage> {
@@ -85,6 +83,13 @@ mod tests {
     fn counts_iowait_as_idle() {
         let earlier = CpuTimes::parse("cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 2 3 4 5").unwrap();
         let later = CpuTimes::parse("cpu  150 0 150 750 150 0 0 0 0 0").unwrap();
+        assert_eq!(later.load_since(earlier), Percentage::of(1, 2));
+    }
+
+    #[test]
+    fn counts_guest_time_only_once() {
+        let earlier = CpuTimes::parse("cpu  0 0 0 0 0 0 0 0 0 0").unwrap();
+        let later = CpuTimes::parse("cpu  40 10 0 50 0 0 0 0 40 10").unwrap();
         assert_eq!(later.load_since(earlier), Percentage::of(1, 2));
     }
 }

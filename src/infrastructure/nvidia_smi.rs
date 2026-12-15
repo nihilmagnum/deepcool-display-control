@@ -1,48 +1,59 @@
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::thread;
+use std::time::Duration;
+
+use gtk::glib;
 
 use crate::domain::metrics::Temperature;
 
-/// Температура видеокарты NVIDIA по данным nvidia-smi.
+/// Фоновый опрос температуры первой видеокарты NVIDIA.
 pub struct NvidiaSmi {
-    last: Option<Reading>,
-}
-
-/// Показание nvidia-smi и момент, когда оно получено.
-struct Reading {
-    at: Instant,
-    temperature: Option<Temperature>,
+    readings: async_channel::Receiver<Option<Temperature>>,
+    latest: Option<Temperature>,
 }
 
 impl NvidiaSmi {
-    /// Каждый запрос запускает процесс (около 10 мс) и будит драйвер видеокарты, а температура видеокарты
-    /// меняется медленно, поэтому nvidia-smi опрашивается не чаще этого.
     const POLL_PERIOD: Duration = Duration::from_secs(5);
 
-    /// `None`, если nvidia-smi не установлен или не видит видеокарту.
     pub fn detect() -> Option<Self> {
-        let listed = Command::new("nvidia-smi").arg("-L").output().is_ok_and(|output| output.status.success());
-        listed.then_some(Self { last: None })
+        glib::find_program_in_path("nvidia-smi")?;
+        glib::find_program_in_path("timeout")?;
+        let (sender, readings) = async_channel::bounded(1);
+        thread::spawn(move || {
+            while !sender.is_closed() {
+                if sender.force_send(Self::query()).is_err() {
+                    break;
+                }
+                thread::sleep(Self::POLL_PERIOD);
+            }
+        });
+        Some(Self { readings, latest: None })
     }
 
-    /// Неудачный запрос тоже запоминается, чтобы сломанный nvidia-smi не запускался при каждом обновлении.
     pub fn temperature(&mut self) -> Option<Temperature> {
-        match &self.last {
-            Some(last) if last.at.elapsed() < Self::POLL_PERIOD => last.temperature,
-            _ => {
-                let temperature = Self::query();
-                self.last = Some(Reading { at: Instant::now(), temperature });
-                temperature
-            }
+        if let Ok(reading) = self.readings.try_recv() {
+            self.latest = reading;
         }
+        self.latest
     }
 
     fn query() -> Option<Temperature> {
-        let output = Command::new("nvidia-smi")
-            .args(["--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"])
+        // Отдельный процесс ограничивает время запроса даже после выхода приложения.
+        let output = Command::new("timeout")
+            .args([
+                "--signal=KILL",
+                "2s",
+                "nvidia-smi",
+                "--id=0",
+                "--query-gpu=temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ])
             .output()
             .ok()?;
-        let celsius = String::from_utf8_lossy(&output.stdout).trim().parse().ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let celsius = std::str::from_utf8(&output.stdout).ok()?.lines().next()?.trim().parse().ok()?;
         Some(Temperature::from_celsius(celsius))
     }
 }

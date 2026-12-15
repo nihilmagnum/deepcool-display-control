@@ -3,7 +3,7 @@
 
 use anyhow::{Result, ensure};
 
-use crate::domain::metrics::{Frequency, SystemMetrics, Temperature};
+use crate::domain::metrics::{SystemMetrics, Temperature};
 
 /// Пакет протокола экрана DeepCool MYSTIQUE.
 pub struct Packet([u8; Packet::SIZE]);
@@ -22,8 +22,6 @@ impl Packet {
     const MACHINE_INFO_MODE: u8 = 0xFF;
     /// Выше этой температуры экран не показывает.
     const MAX_TEMPERATURE: i32 = 127;
-    /// Частота, которая выводится, если настоящую прочитать не удалось.
-    const FALLBACK_MEGAHERTZ: u32 = 3500;
 
     pub fn command(command: u8, payload: &[u8]) -> Self {
         assert!(payload.len() <= Self::MAX_PAYLOAD, "payload of command {command:#04x} is too long");
@@ -51,11 +49,10 @@ impl Packet {
 
     pub fn metrics(metrics: &SystemMetrics) -> Self {
         let gpu_temperature = Self::temperature(metrics.gpu_temperature);
-        let megahertz = metrics.cpu_frequency.map_or(Self::FALLBACK_MEGAHERTZ, Frequency::megahertz);
         let mut bytes = Self::blank(Self::METRICS);
         bytes[3] = Self::temperature(metrics.cpu_temperature);
-        bytes[6] = metrics.cpu_load.value();
-        bytes[9] = metrics.memory_usage.value();
+        bytes[6] = metrics.cpu_load.unwrap_or_default().value();
+        bytes[9] = metrics.memory_usage.unwrap_or_default().value();
         bytes[11] = match gpu_temperature {
             0..=34 => 0x05,
             35..=37 => 0x06,
@@ -68,13 +65,15 @@ impl Packet {
         bytes[18] = 0x0C;
         bytes[20] = 0x07;
 
-        // Частота выводится как X.YY GHz.
-        let hundredths = ((megahertz % 1000) / 10) as u8;
-        let decimal = (u16::from(hundredths) * 100).to_le_bytes();
-        bytes[21] = (megahertz / 1000) as u8;
-        bytes[23] = if hundredths < 10 { 0x0A } else { hundredths };
-        bytes[24..26].copy_from_slice(&decimal);
-        bytes[27..29].copy_from_slice(&decimal);
+        if let Some(frequency) = metrics.cpu_frequency {
+            let megahertz = frequency.megahertz();
+            let hundredths = ((megahertz % 1000) / 10) as u8;
+            let decimal = (u16::from(hundredths) * 100).to_le_bytes();
+            bytes[21] = (megahertz / 1000) as u8;
+            bytes[23] = if hundredths < 10 { 0x0A } else { hundredths };
+            bytes[24..26].copy_from_slice(&decimal);
+            bytes[27..29].copy_from_slice(&decimal);
+        }
         Self::sealed(bytes)
     }
 
@@ -106,6 +105,7 @@ impl Packet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::metrics::Frequency;
 
     #[test]
     fn seals_command_with_signature_and_checksum() {
@@ -127,9 +127,22 @@ mod tests {
 
     #[test]
     fn encodes_frequency_as_gigahertz_with_hundredths() {
-        let metrics = SystemMetrics { cpu_frequency: Some(Frequency::from_megahertz(4250)), ..SystemMetrics::default() };
+        let metrics =
+            SystemMetrics { cpu_frequency: Some(Frequency::from_megahertz(4250)), ..SystemMetrics::default() };
         let bytes = Packet::metrics(&metrics).as_bytes().to_vec();
         assert_eq!([bytes[21], bytes[23]], [4, 25]);
         assert_eq!(bytes[24..26], 2500u16.to_le_bytes());
+    }
+
+    #[test]
+    fn leaves_missing_readings_zeroed_without_losing_cpu_temperature() {
+        let packet = Packet::metrics(&SystemMetrics {
+            cpu_temperature: Some(Temperature::from_celsius(53)),
+            ..SystemMetrics::default()
+        });
+        let bytes = packet.as_bytes();
+        assert_eq!(bytes[3], 53);
+        assert_eq!([bytes[6], bytes[9], bytes[14]], [0; 3]);
+        assert_eq!(bytes[21..29], [0; 8]);
     }
 }

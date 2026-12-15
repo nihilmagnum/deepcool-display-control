@@ -37,7 +37,7 @@ impl App {
     pub const ID: &str = "io.github.nihilmagnum.DeepcoolDisplay";
 
     /// Повторный запуск открывает окно первого экземпляра, а в фоновом режиме ничего не делает.
-    pub fn run(features: Features, background: bool) -> glib::ExitCode {
+    pub fn run(background: bool, features: impl FnOnce() -> Result<Features>) -> glib::ExitCode {
         let application = gtk::Application::builder().application_id(Self::ID).build();
         if let Err(error) = application.register(gio::Cancellable::NONE) {
             eprintln!("deepcool-display: {error}");
@@ -46,7 +46,13 @@ impl App {
         if application.is_remote() {
             return if background { glib::ExitCode::SUCCESS } else { application.run_with_args::<&str>(&[]) };
         }
-        let Features { monitoring, settings, autostart } = features;
+        let Features { monitoring, settings, autostart } = match features() {
+            Ok(features) => features,
+            Err(error) => {
+                eprintln!("deepcool-display: {error:#}");
+                return glib::ExitCode::FAILURE;
+            }
+        };
         let (settings_updates, received_settings) = mpsc::channel();
         let app = Rc::new(Self {
             application: application.clone(),
