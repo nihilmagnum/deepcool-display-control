@@ -128,7 +128,7 @@ impl App {
         let tray = TrayIcon::new(Self::ID, autostart, actions);
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {
-            let _tray = match tray.spawn().await {
+            let _tray = match tray.assume_sni_available(true).spawn().await {
                 Ok(tray) => tray,
                 Err(error) => return eprintln!("deepcool-display: cannot show tray icon: {error}"),
             };
