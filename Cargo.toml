@@ -1,6 +1,6 @@
 [package]
 name = "deepcool-display-control"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Show CPU temperature and system metrics on the DeepCool MYSTIQUE 240/360 LCD"
 license = "MIT"
