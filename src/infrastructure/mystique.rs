@@ -2,12 +2,12 @@
 //! текст лицензии в THIRD_PARTY_LICENSES.
 
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use rusb::{DeviceHandle, GlobalContext};
 
-use crate::application::monitoring::{Connection, Screen, ScreenConnector};
+use crate::application::monitoring::{Screen, ScreenConnector};
 use crate::domain::metrics::SystemMetrics;
 use crate::domain::rotation::Rotation;
 use crate::infrastructure::mystique_packet::Packet;
@@ -16,10 +16,10 @@ use crate::infrastructure::mystique_packet::Packet;
 pub struct MystiqueUsb;
 
 impl ScreenConnector for MystiqueUsb {
-    fn connect(&self, rotation: Rotation) -> Result<Connection> {
+    fn connect(&self, rotation: Rotation) -> Result<Box<dyn Screen>> {
         let screen = Mystique::open()?;
-        let confirmed = screen.start(rotation).context("cannot initialize the screen")?;
-        Ok(Connection { screen: Box::new(screen), confirmed })
+        screen.start(rotation).context("cannot initialize the screen")?;
+        Ok(Box::new(screen))
     }
 }
 
@@ -44,10 +44,7 @@ impl Mystique {
     const DATA: Endpoints = Endpoints { request: 0x02, response: 0x82 };
     const CONFIGURE: u8 = 0x02;
     const SWITCH_MODE: u8 = 0x0A;
-    const STATUS: u8 = 0x10;
     const DEVICE_INFO: u8 = 0x12;
-    /// Байт 5 ответа на `STATUS`, когда экран в режиме Machine Info.
-    const MACHINE_INFO_MODE: u8 = 0xFF;
 
     fn open() -> Result<Self> {
         let device = rusb::devices()
@@ -73,9 +70,8 @@ impl Mystique {
         Ok(Self { handle })
     }
 
-    /// Переводит экран в режим Machine Info, без которого после холодного старта ПК экран показывает логотип
-    /// и не выводит показания. Возвращает, подтвердил ли экран переход.
-    fn start(&self, rotation: Rotation) -> Result<bool> {
+    /// После холодного старта экран игнорирует показания до включения Machine Info.
+    fn start(&self, rotation: Rotation) -> Result<()> {
         let pause = Duration::from_millis(10);
         self.setup(Self::DEVICE_INFO, &[])?;
         sleep(pause);
@@ -98,34 +94,51 @@ impl Mystique {
 
         self.setup(Self::SWITCH_MODE, &[0xEA, 0x07, 0x02, 0x02, 0x02, 0x27, 0x21, 0x00])?;
         sleep(Duration::from_millis(100));
-        Ok(self.status()?[5] == Self::MACHINE_INFO_MODE)
+        Ok(())
     }
 
-    fn setup(&self, command: u8, payload: &[u8]) -> rusb::Result<()> {
-        self.transfer(&Self::SETUP, &Packet::command(command, payload)).map(drop)
+    fn setup(&self, command: u8, payload: &[u8]) -> Result<()> {
+        self.send(&Self::SETUP, &Packet::command(command, payload))
     }
 
-    /// Экран отвечает на запрос состояния только через endpoint'ы показаний.
-    fn status(&self) -> rusb::Result<[u8; Self::RESPONSE_SIZE]> {
-        self.transfer(&Self::DATA, &Packet::command(Self::STATUS, &[]))
+    fn request_status(&self) -> Result<bool> {
+        self.write(&Self::DATA, &Packet::status_request())?;
+        let deadline = Instant::now() + Self::TIMEOUT;
+        let mut response = [0; Self::RESPONSE_SIZE];
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            // Нулевой тайм-аут в libusb означает бесконечное ожидание.
+            ensure!(remaining.as_millis() > 0, "screen status timed out");
+            let read = self.handle.read_bulk(Self::DATA.response, &mut response, remaining)?;
+            if let Some(confirmed) = Packet::machine_info_status(&response[..read])? {
+                return Ok(confirmed);
+            }
+        }
     }
 
-    /// Отправляет пакет и читает ответ; если ответа нет, возвращает нули.
-    fn transfer(&self, endpoints: &Endpoints, packet: &Packet) -> rusb::Result<[u8; Self::RESPONSE_SIZE]> {
-        self.handle.write_bulk(endpoints.request, packet.as_bytes(), Self::TIMEOUT)?;
+    fn send(&self, endpoints: &Endpoints, packet: &Packet) -> Result<()> {
+        self.write(endpoints, packet)?;
+        // У команд настройки и передачи показаний ответ необязателен.
         let mut response = [0; Self::RESPONSE_SIZE];
         match self.handle.read_bulk(endpoints.response, &mut response, Self::TIMEOUT) {
-            Ok(_) | Err(rusb::Error::Timeout) => Ok(response),
-            Err(error) => Err(error),
+            Ok(_) | Err(rusb::Error::Timeout) => Ok(()),
+            Err(error) => Err(error.into()),
         }
+    }
+
+    fn write(&self, endpoints: &Endpoints, packet: &Packet) -> Result<()> {
+        let written = self.handle.write_bulk(endpoints.request, packet.as_bytes(), Self::TIMEOUT)?;
+        ensure!(written == Packet::SIZE, "short USB write: {written} of {} bytes", Packet::SIZE);
+        Ok(())
     }
 }
 
 impl Screen for Mystique {
+    fn mode_confirmed(&self) -> Result<bool> {
+        self.request_status().context("cannot request the screen status")
+    }
+
     fn show(&mut self, metrics: &SystemMetrics) -> Result<()> {
-        // Перед каждым кадром экран ждёт запроса состояния, как от DeepCreative.
-        self.status().context("cannot request the screen status")?;
-        self.transfer(&Self::DATA, &Packet::metrics(metrics)).context("cannot send metrics to the screen")?;
-        Ok(())
+        self.send(&Self::DATA, &Packet::metrics(metrics)).context("cannot send metrics to the screen")
     }
 }

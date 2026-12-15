@@ -1,20 +1,25 @@
 //! Основано на qt-deepcool (https://github.com/mymymy1303/qt-deepcool), MIT License,
 //! текст лицензии в THIRD_PARTY_LICENSES.
 
+use anyhow::{Result, ensure};
+
 use crate::domain::metrics::{Frequency, SystemMetrics, Temperature};
 
 /// Пакет протокола экрана DeepCool MYSTIQUE.
 pub struct Packet([u8; Packet::SIZE]);
 
 impl Packet {
-    const SIZE: usize = 48;
+    pub(super) const SIZE: usize = 48;
     const HEADER: [u8; 2] = [0xAA, 0x2E];
+    const RESPONSE_HEADER: [u8; 2] = [0x55, 0x2E];
     const PAYLOAD_START: usize = 3;
     const MAX_PAYLOAD: usize = 39;
     const SIGNATURE: &'static [u8; 4] = b"HIDC";
     const SIGNATURE_START: usize = 42;
     const CHECKSUM_START: usize = 46;
     const METRICS: u8 = 0x01;
+    const STATUS: u8 = 0x10;
+    const MACHINE_INFO_MODE: u8 = 0xFF;
     /// Выше этой температуры экран не показывает.
     const MAX_TEMPERATURE: i32 = 127;
     /// Частота, которая выводится, если настоящую прочитать не удалось.
@@ -25,6 +30,23 @@ impl Packet {
         let mut bytes = Self::blank(command);
         bytes[Self::PAYLOAD_START..Self::PAYLOAD_START + payload.len()].copy_from_slice(payload);
         Self::sealed(bytes)
+    }
+
+    pub fn status_request() -> Self {
+        Self::command(Self::STATUS, &[])
+    }
+
+    /// На том же endpoint может запоздать ответ на предыдущий кадр.
+    pub fn machine_info_status(response: &[u8]) -> Result<Option<bool>> {
+        ensure!(response.len() >= Self::SIZE, "short screen status response: {} bytes", response.len());
+        ensure!(response.starts_with(&Self::RESPONSE_HEADER), "invalid screen response header");
+        match response[2] {
+            Self::METRICS => Ok(None),
+            Self::STATUS => Ok(Some(response[5] == Self::MACHINE_INFO_MODE)),
+            // У части прошивок неподтверждённый режим приходит с нулевым кодом команды.
+            0 => Ok(Some(false)),
+            command => anyhow::bail!("unexpected screen response command {command:#04x}"),
+        }
     }
 
     pub fn metrics(metrics: &SystemMetrics) -> Self {
@@ -87,9 +109,20 @@ mod tests {
 
     #[test]
     fn seals_command_with_signature_and_checksum() {
-        let bytes = Packet::command(0x10, &[]).as_bytes().to_vec();
+        let bytes = Packet::status_request().as_bytes().to_vec();
         assert_eq!(bytes[..3], [0xAA, 0x2E, 0x10]);
         assert_eq!(bytes[42..], [0x48, 0x49, 0x44, 0x43, 0x00, 0x02]);
+    }
+
+    #[test]
+    fn skips_a_late_metrics_acknowledgement_before_status() {
+        let mut response = [0; Packet::SIZE];
+        response[..3].copy_from_slice(&[0x55, 0x2E, 0x01]);
+        assert_eq!(Packet::machine_info_status(&response).unwrap(), None);
+
+        response[2] = 0x10;
+        response[5] = 0xFF;
+        assert_eq!(Packet::machine_info_status(&response).unwrap(), Some(true));
     }
 
     #[test]

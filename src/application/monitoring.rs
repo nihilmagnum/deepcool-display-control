@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 
 use crate::domain::metrics::SystemMetrics;
 use crate::domain::rotation::Rotation;
@@ -12,18 +12,12 @@ pub trait MetricsSource: Send {
 
 /// Экран, на который выводятся показания системы.
 pub trait Screen: Send {
+    fn mode_confirmed(&self) -> Result<bool>;
     fn show(&mut self, metrics: &SystemMetrics) -> Result<()>;
 }
 
-/// Экран, готовый к выводу показаний.
-pub struct Connection {
-    pub screen: Box<dyn Screen>,
-    /// Экран подтвердил, что перешёл в режим вывода показаний.
-    pub confirmed: bool,
-}
-
 pub trait ScreenConnector: Send {
-    fn connect(&self, rotation: Rotation) -> Result<Connection>;
+    fn connect(&self, rotation: Rotation) -> Result<Box<dyn Screen>>;
 }
 
 pub trait ScreenSettingsRepository: Send + Sync {
@@ -34,7 +28,9 @@ pub trait ScreenSettingsRepository: Send + Sync {
 /// Что произошло за очередное обновление.
 #[derive(Debug)]
 pub enum MonitoringEvent {
-    Connected { confirmed: bool },
+    Connected {
+        confirmed: bool,
+    },
     Shown(SystemMetrics),
     /// Связь с экраном потеряна или не установлена; следующая попытка через `Monitoring::RETRY_DELAY`.
     Failed(anyhow::Error),
@@ -53,21 +49,21 @@ pub struct Monitoring {
     connector: Box<dyn ScreenConnector>,
     settings: ScreenSettings,
     screen: Option<Box<dyn Screen>>,
+    mode_confirmed: bool,
 }
 
 impl Monitoring {
     pub const RETRY_DELAY: Duration = Duration::from_secs(5);
 
     pub fn new(sensors: Box<dyn MetricsSource>, connector: Box<dyn ScreenConnector>, settings: ScreenSettings) -> Self {
-        Self { sensors, connector, settings, screen: None }
+        Self { sensors, connector, settings, screen: None, mode_confirmed: false }
     }
 
     pub fn settings(&self) -> ScreenSettings {
         self.settings
     }
 
-    /// Обновляет экран, пока `wait` не попросит остановиться. После сбоя связь с экраном сбрасывается,
-    /// и следующее обновление подключается заново.
+    /// После сбоя следующее обновление подключается заново.
     pub fn run(&mut self, mut wait: impl FnMut(Duration) -> Wait, mut report: impl FnMut(MonitoringEvent)) {
         loop {
             let started = Instant::now();
@@ -87,14 +83,18 @@ impl Monitoring {
     }
 
     fn refresh(&mut self, report: &mut impl FnMut(MonitoringEvent)) -> Result<()> {
+        let connecting = self.screen.is_none();
         let mut screen = match self.screen.take() {
             Some(screen) => screen,
-            None => {
-                let connection = self.connector.connect(self.settings.rotation)?;
-                report(MonitoringEvent::Connected { confirmed: connection.confirmed });
-                connection.screen
-            }
+            None => self.connector.connect(self.settings.rotation)?,
         };
+        // Некоторые экраны работают без подтверждения, но полученное подтверждение теряться не должно.
+        let confirmed = screen.mode_confirmed()?;
+        ensure!(!self.mode_confirmed || confirmed, "screen stopped confirming display mode");
+        if connecting || self.mode_confirmed != confirmed {
+            self.mode_confirmed = confirmed;
+            report(MonitoringEvent::Connected { confirmed });
+        }
         let metrics = self.sensors.sample();
         screen.show(&metrics)?;
         self.screen = Some(screen);
@@ -113,12 +113,10 @@ impl Monitoring {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
     use anyhow::bail;
 
     use super::*;
+    use MonitoringEvent::{Connected, Failed, Shown};
 
     struct IdleSystem;
 
@@ -134,6 +132,10 @@ mod tests {
     }
 
     impl Screen for FlakyScreen {
+        fn mode_confirmed(&self) -> Result<bool> {
+            Ok(true)
+        }
+
         fn show(&mut self, _metrics: &SystemMetrics) -> Result<()> {
             if self.shown {
                 bail!("link lost");
@@ -143,21 +145,17 @@ mod tests {
         }
     }
 
-    struct CountingConnector {
-        connections: Arc<AtomicU32>,
-    }
+    struct TestConnector(fn() -> Box<dyn Screen>);
 
-    impl ScreenConnector for CountingConnector {
-        fn connect(&self, _rotation: Rotation) -> Result<Connection> {
-            self.connections.fetch_add(1, Ordering::Relaxed);
-            Ok(Connection { screen: Box::new(FlakyScreen { shown: false }), confirmed: true })
+    impl ScreenConnector for TestConnector {
+        fn connect(&self, _rotation: Rotation) -> Result<Box<dyn Screen>> {
+            Ok((self.0)())
         }
     }
 
     #[test]
     fn reconnects_after_screen_failure() {
-        let connections = Arc::new(AtomicU32::new(0));
-        let connector = CountingConnector { connections: Arc::clone(&connections) };
+        let connector = TestConnector(|| Box::new(FlakyScreen { shown: false }));
         let mut monitoring = Monitoring::new(Box::new(IdleSystem), Box::new(connector), ScreenSettings::default());
         let mut delays = Vec::new();
         let mut events = Vec::new();
@@ -168,8 +166,41 @@ mod tests {
         };
         monitoring.run(wait, |event| events.push(event));
 
-        assert_eq!(connections.load(Ordering::Relaxed), 2);
         assert_eq!(delays[1], Monitoring::RETRY_DELAY);
-        assert!(matches!(events[2], MonitoringEvent::Failed(_)));
+        assert!(matches!(events[..], [Connected { .. }, Shown(_), Failed(_), Connected { .. }, Shown(_)]));
+    }
+
+    struct DelayedScreen {
+        frames: u32,
+    }
+
+    impl Screen for DelayedScreen {
+        fn mode_confirmed(&self) -> Result<bool> {
+            Ok(self.frames == 1)
+        }
+
+        fn show(&mut self, _metrics: &SystemMetrics) -> Result<()> {
+            self.frames += 1;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn requires_a_late_confirmation_to_persist_across_reconnections() {
+        let connector = TestConnector(|| Box::new(DelayedScreen { frames: 0 }));
+        let mut monitoring = Monitoring::new(Box::new(IdleSystem), Box::new(connector), ScreenSettings::default());
+        let mut events = Vec::new();
+        let mut attempts = 0;
+        monitoring.run(
+            |_| {
+                attempts += 1;
+                if attempts < 4 { Wait::Elapsed } else { Wait::Stop }
+            },
+            |event| events.push(event),
+        );
+        assert!(matches!(
+            events[..],
+            [Connected { confirmed: false }, Shown(_), Connected { confirmed: true }, Shown(_), Failed(_), Failed(_)]
+        ));
     }
 }
